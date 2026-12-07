@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
-from django.utils.dateparse import parse_datetime
+from django.utils.dateparse import parse_date, parse_datetime
 from drf_spectacular.utils import (
     OpenApiExample,
     OpenApiParameter,
@@ -27,7 +27,7 @@ from apps.agrohubs.models import AgroHub
 from apps.riego_iot.agrohub_enlace import _resumen as _resumen_agrohub, agrohubs_por_dispositivo
 from apps.riego_iot.mosquitto_admin import MosquittoAdminError, crear_credencial, eliminar_credencial, rotar_password
 from apps.riego_cambios.models import CambioRiego
-from apps.riego_iot import control_mqtt
+from apps.riego_iot import conectividad, control_mqtt
 from apps.riego_iot.serializers import (
     AsignarAgroHubSerializer,
     ComandoValvulaSerializer,
@@ -432,6 +432,59 @@ def dashboard_resumen(request):
     filas = list(Dispositivo.objects.filter(activo=True).order_by("device_id").values_list("device_id", "nombre"))
     agrohubs = agrohubs_por_dispositivo([d for d, _ in filas])
     return Response([_resumen_dispositivo(d, alias, agrohubs.get(d)) for d, alias in filas])
+
+
+@extend_schema(
+    tags=["riego-iot"],
+    summary="Mapa de conectividad: horas con datos por gateway y por día",
+    description=(
+        "Para cada gateway activo y cada día (hora de Colombia) entre 'desde' y 'hasta', ambos "
+        "incluidos: cuántas horas (0-24) tuvieron al menos una lectura de ambiente o suelo, según "
+        "'medido_en', y si parte de esos datos llegó tarde ('recuperado': el gateway los guardó sin "
+        "conexión y los reenvió). 'primer_dato' es el primer día con datos del gateway: los días "
+        "anteriores son de antes de su instalación, no una caída."
+    ),
+    parameters=[
+        OpenApiParameter("desde", str, OpenApiParameter.QUERY, description="AAAA-MM-DD. Default: hasta - 8 días."),
+        OpenApiParameter("hasta", str, OpenApiParameter.QUERY, description="AAAA-MM-DD. Default: hoy."),
+    ],
+    responses={200: inline_serializer("MapaConectividad", {
+        "zona_horaria": serializers.CharField(),
+        "desde": serializers.DateField(),
+        "hasta": serializers.DateField(),
+        "dias": serializers.ListField(child=serializers.DateField()),
+        "gateways": inline_serializer("ConectividadGateway", {
+            "device_id": serializers.CharField(),
+            "nombre": serializers.CharField(allow_null=True),
+            "primer_dato": serializers.DateField(allow_null=True),
+            "dias": inline_serializer("ConectividadDia", {
+                "fecha": serializers.DateField(),
+                "horas": serializers.IntegerField(),
+                "recuperado": serializers.BooleanField(),
+            }, many=True),
+        }, many=True),
+    })},
+)
+@api_view(["GET"])
+@authentication_classes(_AUTH)
+@permission_classes(_ADMIN_ONLY)
+def dashboard_conectividad(request):
+    def _dia(nombre):
+        valor = request.query_params.get(nombre)
+        if not valor:
+            return None
+        fecha = parse_date(valor)
+        if fecha is None:
+            raise ParseError(f"{nombre} debe ser una fecha AAAA-MM-DD.")
+        return fecha
+
+    hasta = _dia("hasta") or conectividad.hoy_local()
+    desde = _dia("desde") or hasta - timedelta(days=8)
+    if desde > hasta:
+        raise ParseError("desde no puede ser posterior a hasta.")
+    if (hasta - desde).days + 1 > conectividad.MAX_DIAS:
+        raise ParseError(f"El rango no puede pasar de {conectividad.MAX_DIAS} días.")
+    return Response(conectividad.mapa_conectividad(desde, hasta))
 
 
 @extend_schema(

@@ -18,6 +18,7 @@ urlpatterns = [
     path("dispositivos/<str:device_id>/valvulas/", views.dispositivo_valvulas, name="riego_dispositivo_valvulas"),
     path("dispositivos/<str:device_id>/cambios/", views.dispositivo_cambios, name="riego_dispositivo_cambios"),
     path("dashboard/resumen/", views.dashboard_resumen, name="riego_dashboard_resumen"),
+    path("dashboard/conectividad/", views.dashboard_conectividad, name="riego_dashboard_conectividad"),
     path("dashboard/<str:device_id>/", views.dashboard_detalle, name="riego_dashboard_detalle"),
     path(
         "dashboard/<str:device_id>/lecturas/ambiente/",

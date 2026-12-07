@@ -63,6 +63,7 @@ Con rol `user` (ni admin, superadmin ni investigador), `403`:
 | `PUT` | `/dispositivos/{device_id}/agrohub/` | **Solo superadmin.** Monta el gateway en un AgroHub |
 | `DELETE` | `/dispositivos/{device_id}/agrohub/` | **Solo superadmin.** Quita el gateway de su AgroHub |
 | `GET` | `/dashboard/resumen/` | Última lectura de cada tipo, de todos los gateways activos |
+| `GET` | `/dashboard/conectividad/` | Mapa de conectividad: horas con datos por gateway y por día |
 | `GET` | `/dashboard/{device_id}/` | Lo mismo, para un solo gateway |
 | `GET` | `/dashboard/{device_id}/lecturas/ambiente/` | Histórico de temperatura/humedad ambiente |
 | `GET` | `/dashboard/{device_id}/lecturas/suelo/` | Histórico de humedad/temperatura/conductividad de suelo |
@@ -349,6 +350,51 @@ Un gateway recién dado de alta (aún sin conectar en campo) aparece con todos l
 en `null` y `en_linea: false` — es el estado esperado hasta que se instale y configure
 físicamente.
 </details>
+
+## `GET /dashboard/conectividad/`
+
+Mapa de conectividad para ver qué gateways son intermitentes: por cada gateway activo y cada día,
+cuántas horas (0-24) tuvieron al menos una lectura de ambiente o suelo. Mismos permisos que el resto
+del dashboard (admin, superadmin, investigador).
+
+```
+GET /api/agrohub/riego-iot/dashboard/conectividad/?desde=2026-11-29&hasta=2026-12-07
+```
+
+| Parámetro | Default | Notas |
+|---|---|---|
+| `hasta` | hoy | `AAAA-MM-DD`, incluido |
+| `desde` | `hasta` - 8 días | `AAAA-MM-DD`, incluido. Máximo 93 días de rango |
+
+```json
+{
+  "zona_horaria": "America/Bogota",
+  "desde": "2026-11-29",
+  "hasta": "2026-12-07",
+  "dias": ["2026-11-29", "2026-11-30", "..."],
+  "gateways": [
+    {
+      "device_id": "device0007",
+      "nombre": "Algarrobo Cabecera",
+      "primer_dato": "2026-10-27",
+      "dias": [
+        {"fecha": "2026-11-29", "horas": 15, "recuperado": false},
+        {"fecha": "2026-12-01", "horas": 21, "recuperado": true}
+      ]
+    }
+  ]
+}
+```
+
+- Los días se cortan a la hora de Colombia; una hora cuenta según `medido_en` (cuándo midió el
+  sensor), no cuándo llegó.
+- `recuperado: true`: parte de los datos de ese día llegaron tarde (el gateway los guardó sin
+  conexión y los reenvió).
+- `primer_dato`: primer día con datos del gateway; los días anteriores son de antes de su
+  instalación, no una caída.
+- `dias` de cada gateway trae una entrada por cada día del rango, en el mismo orden que `dias`
+  de la raíz; un día sin datos viene con `horas: 0`.
+- Los healthchecks no cuentan: dicen que el gateway está vivo, no que haya datos de campo.
 
 ## `GET /dashboard/{device_id}/`
 
